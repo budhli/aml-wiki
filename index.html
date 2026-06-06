@@ -1,0 +1,1480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>llm-wiki: Mining a Legacy AML Codebase</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Sans:wght@300;400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #080c14;
+    --surface: #0f1623;
+    --surface2: #161d2e;
+    --border: #1e2d45;
+    --accent: #00e5a0;
+    --accent-dim: rgba(0,229,160,0.1);
+    --accent2: #3b82f6;
+    --text: #c8d6e8;
+    --text-dim: #5a7090;
+    --text-bright: #eaf2ff;
+    --red: #ff4d6d;
+    --yellow: #ffd166;
+    --mono: 'JetBrains Mono', monospace;
+    --serif: 'Syne', sans-serif;
+    --sans: 'DM Sans', sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-weight: 300;
+    line-height: 1.7;
+    min-height: 100vh;
+  }
+
+  /* ── Noise texture overlay ── */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.03'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    min-height: 100vh;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* ── Sidebar ── */
+  .sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    border-right: 1px solid var(--border);
+    padding: 2rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 2rem;
+    overflow-y: auto;
+    background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+  }
+
+  .sidebar-logo {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--accent);
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-logo span {
+    display: block;
+    color: var(--text-dim);
+    font-size: 0.6rem;
+    margin-top: 0.25rem;
+    letter-spacing: 0.1em;
+  }
+
+  .nav-label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 0.75rem;
+  }
+
+  .nav-list { list-style: none; display: flex; flex-direction: column; gap: 0.15rem; }
+
+  .nav-item a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    text-decoration: none;
+    color: var(--text-dim);
+    font-size: 0.8rem;
+    transition: all 0.2s;
+    border: 1px solid transparent;
+  }
+
+  .nav-item a:hover,
+  .nav-item.active a {
+    color: var(--text-bright);
+    background: var(--accent-dim);
+    border-color: rgba(0,229,160,0.2);
+  }
+
+  .nav-item.active a { color: var(--accent); }
+
+  .nav-num {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--accent);
+    opacity: 0.5;
+    min-width: 1.2rem;
+  }
+
+  .nav-item.active .nav-num { opacity: 1; }
+
+  .sidebar-meta {
+    margin-top: auto;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .meta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: var(--accent-dim);
+    border: 1px solid rgba(0,229,160,0.2);
+    border-radius: 20px;
+    padding: 0.3rem 0.7rem;
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--accent);
+    margin-bottom: 0.5rem;
+  }
+
+  .meta-pill::before { content: '●'; font-size: 0.4rem; }
+
+  /* ── Main content ── */
+  .main { max-width: 760px; padding: 0 3rem 6rem; }
+
+  /* ── Hero ── */
+  .hero {
+    padding: 5rem 0 4rem;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4rem;
+  }
+
+  .hero-eyebrow {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 1.5rem;
+  }
+
+  .hero h1 {
+    font-family: var(--serif);
+    font-size: clamp(2rem, 4vw, 3rem);
+    color: var(--text-bright);
+    line-height: 1.2;
+    margin-bottom: 1.5rem;
+  }
+
+  .hero h1 em {
+    font-style: normal;
+    color: var(--accent);
+  }
+
+  .hero-sub {
+    font-size: 1rem;
+    color: var(--text-dim);
+    max-width: 560px;
+    line-height: 1.8;
+    margin-bottom: 2rem;
+  }
+
+  .hero-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .tag {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.1em;
+    padding: 0.25rem 0.6rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+
+  .tag.highlight {
+    border-color: rgba(0,229,160,0.3);
+    color: var(--accent);
+    background: var(--accent-dim);
+  }
+
+  /* ── Hero section blocks ── */
+  .hero-section {
+    margin-top: 2.5rem;
+    padding: 1.5rem;
+    background: var(--surface);
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+
+  .hero-section-label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.75rem;
+  }
+
+  .hero-section p {
+    font-size: 0.9rem;
+    line-height: 1.75;
+    color: var(--text);
+    margin: 0;
+  }
+
+  .hero-section p strong { color: var(--text-bright); font-weight: 500; }
+
+  .takeaway-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+  }
+
+  .takeaway-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    background: var(--surface2);
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    font-size: 0.875rem;
+    color: var(--text);
+    line-height: 1.5;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .takeaway-item:hover {
+    border-color: rgba(0,229,160,0.3);
+    background: rgba(0,229,160,0.04);
+  }
+
+  .takeaway-icon {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+    padding-top: 0.2rem;
+    min-width: 1.8rem;
+    flex-shrink: 0;
+  }
+
+  .skills-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+
+  .skill-badge {
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.08em;
+    padding: 0.3rem 0.7rem;
+    border-radius: 4px;
+    border: 1px solid rgba(59,130,246,0.3);
+    color: var(--accent2);
+    background: rgba(59,130,246,0.07);
+  }
+
+  .github-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 2rem;
+    padding: 0.6rem 1.2rem;
+    background: var(--surface2);
+    border: 1px solid rgba(0,229,160,0.3);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    text-decoration: none;
+    transition: all 0.2s;
+  }
+
+  .github-link:hover {
+    background: var(--accent-dim);
+    border-color: var(--accent);
+    box-shadow: 0 0 16px rgba(0,229,160,0.15);
+  }
+
+  /* ── Running border cards (@property for animated conic-gradient) ── */
+  @property --ba {
+    syntax: '<angle>';
+    initial-value: 0deg;
+    inherits: true;
+  }
+
+  @keyframes ba-rotate {
+    to { --ba: 360deg; }
+  }
+
+  @keyframes card-appear {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* ── Sections ── */
+  .lesson {
+    margin-bottom: 2.5rem;
+    padding: 2rem;
+    position: relative;
+    background: var(--surface);
+    border-radius: 14px;
+    isolation: isolate;
+    animation: card-appear 0.5s ease both, ba-rotate 6s linear infinite;
+  }
+
+  .lesson::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: 15px;
+    background: conic-gradient(
+      from var(--ba),
+      transparent 60%,
+      rgba(0,229,160,0.55) 72%,
+      rgba(59,130,246,0.25) 79%,
+      transparent 90%
+    );
+    z-index: -1;
+    opacity: 0.5;
+    transition: opacity 0.3s;
+  }
+
+  .lesson:hover::before { opacity: 1; }
+
+  .lesson::after {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border-radius: 13px;
+    background: var(--surface);
+    z-index: -1;
+  }
+
+  .lesson-header {
+    display: flex;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .lesson-num {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    white-space: nowrap;
+    padding-top: 0.15rem;
+  }
+
+  .lesson h2 {
+    font-family: var(--serif);
+    font-size: 1.6rem;
+    color: var(--text-bright);
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .lesson p {
+    margin-bottom: 1rem;
+    color: var(--text);
+    font-size: 0.95rem;
+  }
+
+  .lesson p strong { color: var(--text-bright); font-weight: 500; }
+
+  /* ── Callout boxes — card style ── */
+  .callout {
+    background: rgba(0,229,160,0.05);
+    border: 1px solid rgba(0,229,160,0.25);
+    padding: 1.1rem 1.25rem;
+    border-radius: 10px;
+    margin: 1.5rem 0;
+    font-size: 0.875rem;
+    position: relative;
+  }
+
+  .callout::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    background: var(--accent);
+    border-radius: 10px 0 0 10px;
+  }
+
+  .callout.warn {
+    background: rgba(255,209,102,0.05);
+    border-color: rgba(255,209,102,0.25);
+  }
+
+  .callout.warn::before { background: var(--yellow); }
+
+  .callout-label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.4rem;
+  }
+
+  .callout.warn .callout-label { color: var(--yellow); }
+
+  /* ── Terminal blocks ── */
+  .terminal {
+    background: #050810;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    margin: 1.5rem 0;
+    font-family: var(--mono);
+  }
+
+  .terminal-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 1rem;
+    background: var(--surface2);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .terminal-dots {
+    display: flex;
+    gap: 0.4rem;
+  }
+
+  .dot {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+  }
+
+  .dot-r { background: #ff5f57; }
+  .dot-y { background: #febc2e; }
+  .dot-g { background: #28c840; }
+
+  .terminal-title {
+    font-size: 0.6rem;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+  }
+
+  .copy-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.1em;
+    padding: 0.25rem 0.6rem;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .copy-btn:hover { color: var(--accent); border-color: var(--accent); }
+  .copy-btn.copied { color: var(--accent); border-color: var(--accent); }
+
+  .terminal-body {
+    padding: 1.25rem 1.5rem;
+    font-size: 0.8rem;
+    line-height: 1.8;
+    overflow-x: auto;
+  }
+
+  .prompt { color: var(--accent); }
+  .cmd { color: var(--text-bright); }
+  .comment { color: var(--text-dim); }
+  .output-line { color: #4a9e7a; }
+  .path { color: var(--accent2); }
+
+  /* ── Prompt block (for LLM prompts) ── */
+  .prompt-block {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--accent);
+    border-radius: 0 0 10px 10px;
+    padding: 1.25rem 1.5rem;
+    margin: 1.5rem 0;
+    font-size: 0.85rem;
+    line-height: 1.8;
+    color: var(--text-bright);
+    position: relative;
+  }
+
+  .prompt-block-label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    padding: 0.4rem 1rem;
+    margin-bottom: -1px;
+    display: inline-block;
+  }
+
+  /* ── Output preview ── */
+  .output-preview {
+    background: var(--surface);
+    border: 1px solid rgba(0,229,160,0.18);
+    border-radius: 10px;
+    padding: 1.25rem 1.5rem;
+    margin: 1rem 0;
+    font-size: 0.82rem;
+    line-height: 1.7;
+    box-shadow: 0 0 20px rgba(0,229,160,0.04), inset 0 0 20px rgba(0,0,0,0.2);
+  }
+
+  .output-preview h4 {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 0.75rem;
+  }
+
+  .output-item {
+    display: flex;
+    gap: 0.75rem;
+    padding: 0.4rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .output-item:last-child { border-bottom: none; }
+
+  .output-check { color: var(--accent); font-size: 0.7rem; padding-top: 0.2rem; }
+  .output-text { color: var(--text); font-size: 0.83rem; }
+  .output-text strong { color: var(--text-bright); }
+
+  /* ── Stack diagram ── */
+  .stack {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 1.5rem 0;
+  }
+
+  .stack-item {
+    background: var(--surface);
+    padding: 1rem 1.25rem;
+    transition: background 0.2s;
+  }
+
+  .stack-item:hover { background: var(--surface2); }
+
+  .stack-layer {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    margin-bottom: 0.4rem;
+  }
+
+  .stack-name {
+    font-size: 0.9rem;
+    color: var(--text-bright);
+    font-weight: 500;
+    margin-bottom: 0.2rem;
+  }
+
+  .stack-desc { font-size: 0.75rem; color: var(--text-dim); }
+
+  /* ── Comparison table ── */
+  .compare {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1.5rem 0;
+    font-size: 0.83rem;
+  }
+
+  .compare th {
+    padding: 0.75rem 1rem;
+    font-family: var(--mono);
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .compare th:last-child { color: var(--accent); }
+
+  .compare td {
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid rgba(30,45,69,0.5);
+    vertical-align: top;
+  }
+
+  .compare tr:last-child td { border-bottom: none; }
+  .compare td:first-child { color: var(--text-dim); font-size: 0.78rem; }
+  .compare td:nth-child(2) { color: var(--red); }
+  .compare td:last-child { color: var(--accent); }
+
+  /* ── Story quote ── */
+  .story-quote {
+    font-family: var(--serif);
+    font-style: normal;
+    font-size: 1.1rem;
+    color: var(--text-bright);
+    line-height: 1.6;
+    padding: 1.5rem 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+    margin: 2rem 0;
+  }
+
+  /* ── Prereq list ── */
+  .prereq-list { list-style: none; display: flex; flex-direction: column; gap: 0.5rem; margin: 1rem 0; }
+
+  .prereq-item {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    font-size: 0.85rem;
+    transition: border-color 0.2s, background 0.2s;
+  }
+
+  .prereq-item:hover {
+    border-color: rgba(0,229,160,0.3);
+    background: rgba(0,229,160,0.03);
+  }
+
+  .prereq-icon {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--accent);
+    min-width: 1.5rem;
+  }
+
+  /* ── Divider ── */
+  .divider {
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--border), transparent);
+    margin: 3rem 0;
+  }
+
+  /* ── Footer ── */
+  .footer {
+    padding: 3rem 0;
+    border-top: 1px solid var(--border);
+    margin-top: 2rem;
+  }
+
+  .footer-text {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+  }
+
+  .footer-text a { color: var(--accent); text-decoration: none; }
+
+  /* ── Screenshots ── */
+  .screenshot {
+    margin: 1.5rem 0;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+
+  .screenshot-label {
+    font-family: var(--mono);
+    font-size: 0.55rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    background: var(--surface2);
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .screenshot img {
+    width: 100%;
+    display: block;
+  }
+
+  /* ── Animations ── */
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .hero { animation: fadeUp 0.6s ease both; }
+
+  /* ── Responsive ── */
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: relative; height: auto; }
+    .main { padding: 0 1.5rem 4rem; }
+    .stack { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      llm-wiki
+      <span>AML Migration Lesson</span>
+    </div>
+
+    <nav>
+      <div class="nav-label">Lessons</div>
+      <ul class="nav-list">
+        <li class="nav-item active"><a href="#problem"><span class="nav-num">01</span>The Problem</a></li>
+        <li class="nav-item"><a href="#prereqs"><span class="nav-num">02</span>Prerequisites</a></li>
+        <li class="nav-item"><a href="#setup"><span class="nav-num">03</span>Setup</a></li>
+        <li class="nav-item"><a href="#schema"><span class="nav-num">04</span>The Schema</a></li>
+        <li class="nav-item"><a href="#ingest"><span class="nav-num">05</span>Ingest Sources</a></li>
+        <li class="nav-item"><a href="#explore"><span class="nav-num">06</span>Explore the Wiki</a></li>
+        <li class="nav-item"><a href="#queries"><span class="nav-num">07</span>Key Queries</a></li>
+        <li class="nav-item"><a href="#outputs"><span class="nav-num">08</span>The Outputs</a></li>
+        <li class="nav-item"><a href="#next"><span class="nav-num">09</span>What's Next</a></li>
+      </ul>
+    </nav>
+
+    <div class="sidebar-meta">
+      <div class="meta-pill">Fully Local</div>
+      <div class="meta-pill">Zero API Cost</div>
+      <div class="meta-pill">Ollama + Claude</div>
+    </div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <main class="main">
+
+    <!-- Hero -->
+    <div class="hero" id="top">
+      <div class="hero-eyebrow">A PM's Field Guide · by Varsha Shah</div>
+      <h1>Mining a Legacy Codebase<br>with <em>llm-wiki</em></h1>
+      <p class="hero-sub">
+        The architect is leaving in 90 days. His documentation is one Visio diagram.
+        This is how I used a local LLM — zero API costs, nothing leaves your machine — to extract 5 years of undocumented AML knowledge and design a new AI-native system.
+      </p>
+
+      <div class="hero-tags">
+        <span class="tag highlight">AML / Fraud Detection</span>
+        <span class="tag highlight">Ollama (local LLM)</span>
+        <span class="tag highlight">Obsidian Wiki</span>
+        <span class="tag">Legacy Migration</span>
+        <span class="tag">Product Management</span>
+        <span class="tag">Karpathy llm-wiki pattern</span>
+      </div>
+
+      <!-- What this is -->
+      <div class="hero-section">
+        <div class="hero-section-label">What this demo shows</div>
+        <p>A PM inherits a legacy rules-based AML transaction monitoring system with no documentation. Using the <strong>Karpathy llm-wiki pattern</strong> — a local LLM that reads raw sources and maintains a persistent Obsidian wiki — she extracts 8 undocumented AML detection patterns, surfaces architectural decisions made in 2019 that nobody remembered, and generates requirements for a new AI-native replacement. Everything runs locally on a laptop. Zero API costs.</p>
+      </div>
+
+      <!-- Takeaways -->
+      <div class="hero-section">
+        <div class="hero-section-label">What you'll learn</div>
+        <div class="takeaway-grid">
+          <div class="takeaway-item">
+            <span class="takeaway-icon">01</span>
+            <span>How to set up llm-wiki with Ollama + Obsidian for any legacy codebase</span>
+          </div>
+          <div class="takeaway-item">
+            <span class="takeaway-icon">02</span>
+            <span>How to extract undocumented architecture decisions from code and meeting transcripts</span>
+          </div>
+          <div class="takeaway-item">
+            <span class="takeaway-icon">03</span>
+            <span>How to generate a capability map, gap analysis, and new requirements — without meetings</span>
+          </div>
+          <div class="takeaway-item">
+            <span class="takeaway-icon">04</span>
+            <span>How the Karpathy llm-wiki pattern differs from RAG — and why it compounds over time</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Skills + GitHub -->
+      <div class="hero-section">
+        <div class="hero-section-label">Skills you'll use</div>
+        <div class="skills-row">
+          <span class="skill-badge">Prompt Engineering</span>
+          <span class="skill-badge">RAG / Embeddings</span>
+          <span class="skill-badge">Knowledge Management</span>
+          <span class="skill-badge">Legacy System Analysis</span>
+          <span class="skill-badge">AI-native Product Design</span>
+          <span class="skill-badge">Migration Planning</span>
+        </div>
+      </div>
+
+      <a href="https://github.com/varshashah/llm-wiki" target="_blank" class="github-link">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+        View on GitHub — varshashah/llm-wiki
+      </a>
+    </div>
+
+    <!-- 01 The Problem -->
+    <section class="lesson" id="problem">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 01</span>
+        <h2>The Problem</h2>
+      </div>
+
+      <div class="story-quote">
+        "Every 'how does this work?' question became a 2-hour meeting. We were running out of time."
+      </div>
+
+      <p>We inherited a <strong>legacy AML transaction monitoring system</strong> — 5 years of Python and Java, hardcoded detection rules, configuration files nobody touched since 2019. The lead architect understood every corner of it. He was leaving.</p>
+
+      <p>The documentation? A sparse product overview, a partial alert rules doc, and meeting notes nobody had filed properly. The real knowledge lived in the code and in one person's head.</p>
+
+      <p>We needed to understand what we had before we could design what comes next: a new AI-native AML platform, built from the ground up.</p>
+
+      <table class="compare">
+        <thead>
+          <tr>
+            <th>What we had</th>
+            <th>Legacy system</th>
+            <th>New system target</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Detection</td>
+            <td>Hardcoded rules, 2019 thresholds</td>
+            <td>Graph Neural Network (GNN)</td>
+          </tr>
+          <tr>
+            <td>Scoring</td>
+            <td>Rule weights, never tuned</td>
+            <td>ML-based, continuous learning</td>
+          </tr>
+          <tr>
+            <td>False positives</td>
+            <td>~68% — overwhelming investigators</td>
+            <td>Target: &lt;30%</td>
+          </tr>
+          <tr>
+            <td>Explainability</td>
+            <td>None — "rule X matched"</td>
+            <td>XAI — required by regulators</td>
+          </tr>
+          <tr>
+            <td>SAR filing</td>
+            <td>Fully manual</td>
+            <td>LLM-assisted narrative generation</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 02 Prerequisites -->
+    <section class="lesson" id="prereqs">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 02</span>
+        <h2>Prerequisites</h2>
+      </div>
+
+      <p>Everything runs locally. No cloud accounts, no API keys, no data leaves your machine.</p>
+
+      <ul class="prereq-list">
+        <li class="prereq-item"><span class="prereq-icon">→</span> <strong>Ollama</strong> installed — <code style="font-family:var(--mono);font-size:0.8rem;color:var(--accent)">brew install ollama</code></li>
+        <li class="prereq-item"><span class="prereq-icon">→</span> <strong>Claude Code</strong> CLI — <code style="font-family:var(--mono);font-size:0.8rem;color:var(--accent)">npm install -g @anthropic-ai/claude-code</code></li>
+        <li class="prereq-item"><span class="prereq-icon">→</span> <strong>Obsidian</strong> — obsidian.md (free desktop app)</li>
+        <li class="prereq-item"><span class="prereq-icon">→</span> <strong>Git</strong> — to clone IBM/AMLSim</li>
+        <li class="prereq-item"><span class="prereq-icon">→</span> 8GB+ RAM recommended</li>
+      </ul>
+
+      <div class="callout">
+        <div class="callout-label">Why Ollama?</div>
+        Ollama runs open-source LLMs (llama3.2, mistral, nomic-embed-text) fully on your machine. For compliance and AML contexts, keeping data local is non-negotiable. Zero per-token cost after setup.
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 03 Setup -->
+    <section class="lesson" id="setup">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 03</span>
+        <h2>Setup</h2>
+      </div>
+
+      <p>Create the project structure. Three folders: <strong>raw sources</strong> (never modified), <strong>wiki</strong> (Claude writes here), and <strong>docs</strong> (lesson plans, outputs).</p>
+
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <span class="terminal-title">Terminal</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <div class="terminal-body">
+<span class="comment"># Create the project</span>
+<span class="prompt">$</span> <span class="cmd">mkdir -p ~/lessons/aml-wiki/raw ~/lessons/aml-wiki/wiki</span>
+<span class="prompt">$</span> <span class="cmd">cd ~/lessons/aml-wiki</span>
+
+<span class="comment"># Clone IBM's AMLSim as the legacy codebase</span>
+<span class="prompt">$</span> <span class="cmd">git clone https://github.com/IBM/AMLSim.git raw/AMLSim</span>
+
+<span class="comment"># Open wiki/ as an Obsidian vault</span>
+<span class="comment"># In Obsidian → Open folder as vault → select wiki/</span>
+        </div>
+      </div>
+
+      <p>Your folder structure should look like this:</p>
+
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <span class="terminal-title">Structure</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <div class="terminal-body">
+<span class="path">aml-wiki/</span>
+<span class="cmd">├── CLAUDE.md          </span><span class="comment"># schema — tells Claude how to maintain the wiki</span>
+<span class="path">├── raw/</span>
+<span class="cmd">│   ├── AMLSim/        </span><span class="comment"># IBM's AML simulator (the legacy codebase)</span>
+<span class="cmd">│   ├── docs/          </span><span class="comment"># sparse product documentation</span>
+<span class="cmd">│   └── meetings/      </span><span class="comment"># architecture meeting transcripts</span>
+<span class="path">└── wiki/              </span><span class="comment"># Obsidian vault — Claude writes here</span>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <div class="callout-label">About the raw/ sources</div>
+        The raw/ folder contains your source of truth — code, docs, and meeting notes. Claude reads from it but never modifies it. Add your own meeting transcripts and internal docs here before ingesting.
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 04 The Schema -->
+    <section class="lesson" id="schema">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 04</span>
+        <h2>The Schema (CLAUDE.md)</h2>
+      </div>
+
+      <p>This is the <strong>Karpathy llm-wiki pattern</strong>. The key insight: instead of a chatbot that re-derives answers from scratch every query, you give the LLM a schema — a CLAUDE.md file — that tells it how to maintain a persistent, compounding knowledge base.</p>
+
+      <p>The schema defines: page format, wikilink conventions, diagram requirements, which files to read, and what pages to create. Claude follows it on every session.</p>
+
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <span class="terminal-title">CLAUDE.md — key sections</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <div class="terminal-body">
+<span class="comment"># Diagram requirement in CLAUDE.md:</span>
+<span class="output-line">Every page with a process, flow, or structure</span>
+<span class="output-line">MUST include at least one Mermaid diagram.</span>
+
+<span class="comment"># Wikilink convention:</span>
+<span class="output-line">Use [[Page Name]] to link between pages.</span>
+<span class="output-line">Every page links to at least 3 others.</span>
+
+<span class="comment"># Operations:</span>
+<span class="output-line">Ingest → read source, write wiki pages, update index</span>
+<span class="output-line">Query  → read index, synthesize answer with citations</span>
+<span class="output-line">Lint   → find gaps, contradictions, orphan pages</span>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="stack-item">
+          <div class="stack-layer">Layer 1</div>
+          <div class="stack-name">Raw Sources</div>
+          <div class="stack-desc">Code, docs, meetings. Immutable. Source of truth.</div>
+        </div>
+        <div class="stack-item">
+          <div class="stack-layer">Layer 2</div>
+          <div class="stack-name">The Wiki</div>
+          <div class="stack-desc">LLM-maintained Obsidian pages. Persistent, compounding.</div>
+        </div>
+        <div class="stack-item">
+          <div class="stack-layer">Layer 3</div>
+          <div class="stack-name">The Schema</div>
+          <div class="stack-desc">CLAUDE.md. Tells the LLM how to write and maintain the wiki.</div>
+        </div>
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 05 Ingest -->
+    <section class="lesson" id="ingest">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 05</span>
+        <h2>Ingest the Sources</h2>
+      </div>
+
+      <p>Open Claude Code in the project root. Then paste this prompt. Claude will read the codebase, docs, and meeting transcripts, and write wiki pages into <code style="font-family:var(--mono);font-size:0.82rem;color:var(--accent)">wiki/</code> — visible live in Obsidian.</p>
+
+      <div class="terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <span class="terminal-title">Terminal — open Claude Code</span>
+          <button class="copy-btn" onclick="copyCode(this)">Copy</button>
+        </div>
+        <div class="terminal-body">
+<span class="prompt">$</span> <span class="cmd">cd ~/lessons/aml-wiki</span>
+<span class="prompt">$</span> <span class="cmd">claude</span>
+        </div>
+      </div>
+
+      <div class="prompt-block-label">Prompt to paste in Claude Code</div>
+      <div class="prompt-block">
+        Read all sources in raw/ — the AMLSim codebase, docs in raw/docs/, and meeting transcripts in raw/meetings/. Then build the wiki following the CLAUDE.md schema. Create: AML System Overview, a page per AML pattern (fan-out, fan-in, cycle, bipartite, stack, scatter-gather, gather-scatter, random), Architectural Decisions, Gap Analysis, Existing Workflows, Data Model, and Migration Requirements. Include Mermaid diagrams on every page that has a process or structure. Cross-link all pages with [[wikilinks]]. Update index.md and log.md when done.
+        <button class="copy-btn" style="margin-top:0.75rem;display:block" onclick="copyPrompt(this)">Copy Prompt</button>
+      </div>
+
+      <p>Watch Obsidian on the side — pages appear as Claude writes them. Switch to graph view to see the connections forming.</p>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 06 Explore -->
+    <section class="lesson" id="explore">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 06</span>
+        <h2>Explore the Wiki</h2>
+      </div>
+
+      <p>Once ingestion is complete, switch to Obsidian and open <strong>Graph View</strong> (Ctrl/Cmd + G). You'll see every pattern, decision, gap, and requirement connected visually.</p>
+
+      <p>Click any node to navigate to that page. Switch to Reading View (Cmd+E) on pages with diagrams to see the Mermaid charts rendered.</p>
+
+      <div class="screenshot">
+        <div class="screenshot-label">Obsidian — amlsim-architecture.md — Transaction Models diagram</div>
+        <img src="images/obsidian-architecture.png" alt="AMLSim transaction model hierarchy rendered as a Mermaid diagram in Obsidian">
+      </div>
+
+      <div class="output-preview">
+        <h4>Pages Claude creates</h4>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>AML System Overview</strong> — high-level with architecture flow diagram</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Pattern - Fan Out / Fan In / Cycle...</strong> — 8 pages, one per typology, each with a node/edge diagram</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Architectural Decisions</strong> — surfaced from meeting notes</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Gap Analysis</strong> — detection gaps, documentation gaps, operational pain</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Existing Workflows</strong> — alert lifecycle with flowchart</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Data Model</strong> — ER diagram: Account, Transaction, Alert, Case, SAR</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Migration Requirements</strong> — new AI-native platform specs + migration phases</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>index.md + log.md</strong> — catalog and activity log</span></div>
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 07 Key Queries -->
+    <section class="lesson" id="queries">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 07</span>
+        <h2>Key Queries to Run</h2>
+      </div>
+
+      <p>The wiki compounds — every answer can be filed back as a new page. These are the questions that surface the most valuable hidden knowledge:</p>
+
+      <div class="prompt-block-label">Query 1 — The architectural secrets</div>
+      <div class="prompt-block">What architectural decisions were made in this system that were never written down? Include why they were made and whether they're still valid.
+        <button class="copy-btn" style="margin-top:0.75rem;display:block" onclick="copyPrompt(this)">Copy</button>
+      </div>
+
+      <div class="prompt-block-label">Query 2 — The false positive root cause</div>
+      <div class="prompt-block">Why is the false positive rate so high? What specific rules or gaps in the system are causing it?
+        <button class="copy-btn" style="margin-top:0.75rem;display:block" onclick="copyPrompt(this)">Copy</button>
+      </div>
+
+      <div class="prompt-block-label">Query 3 — Migration risks</div>
+      <div class="prompt-block">What are the highest-risk things to get wrong during the migration from the legacy rules engine to the new AI-native system?
+        <button class="copy-btn" style="margin-top:0.75rem;display:block" onclick="copyPrompt(this)">Copy</button>
+      </div>
+
+      <div class="callout">
+        <div class="callout-label">Pro tip</div>
+        After Claude answers any of these, say: <em>"File this as a wiki page called [topic]."</em> The answer becomes a permanent page in the knowledge base, cross-linked to everything related.
+      </div>
+
+      <p style="margin-top:1.5rem">Here's what a real query session looks like — this is actual output from the tool:</p>
+
+      <!-- Live terminal demo -->
+      <div class="terminal" id="live-terminal">
+        <div class="terminal-bar">
+          <div class="terminal-dots"><div class="dot dot-r"></div><div class="dot dot-y"></div><div class="dot dot-g"></div></div>
+          <span class="terminal-title">llm-wiki | AML knowledge base</span>
+          <button class="copy-btn" id="replay-btn" onclick="replayTerminal()">↺ Replay</button>
+        </div>
+        <div class="terminal-body" id="terminal-output" style="min-height:220px">
+          <span class="output-line">llm-wiki | AML knowledge base | type 'exit' to quit</span><br><br>
+          <span id="dynamic-content"></span>
+        </div>
+      </div>
+
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 08 Outputs -->
+    <section class="lesson" id="outputs">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 08</span>
+        <h2>What the System Surfaced</h2>
+      </div>
+
+      <p>These are the findings from running this on IBM/AMLSim — the kind of things that take weeks of meetings to partially uncover:</p>
+
+      <div class="screenshot">
+        <div class="screenshot-label">Obsidian — aml-typologies.md — AML patterns extracted from codebase + undocumented constraints from meeting notes</div>
+        <img src="images/obsidian-patterns.png" alt="AML typologies document in Obsidian showing Scatter-Gather, Gather-Scatter patterns and undocumented constraints">
+      </div>
+
+      <div class="output-preview">
+        <h4>Extracted from the codebase</h4>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>8 AML detection patterns</strong> defined in code — only 2 were in the docs</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>$500 transaction filter</strong> — skips graph traversal entirely, added 2021, never documented</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Layering thresholds set in 2019</strong> — 3 intermediaries, 5 hops, never scientifically tuned</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Simulator and detector share pattern definitions</strong> — via schema.json, undocumented architectural coupling</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>Round-trip rule: 40% false positives</strong> — intra-company treasury movements misidentified</span></div>
+        <div class="output-item"><span class="output-check">✓</span><span class="output-text"><strong>No beneficial ownership layer</strong> — the root cause of the false positive problem</span></div>
+      </div>
+    </section>
+
+    <div class="divider"></div>
+
+    <!-- 09 What's Next -->
+    <section class="lesson" id="next">
+      <div class="lesson-header">
+        <span class="lesson-num">Lesson 09</span>
+        <h2>What's Next</h2>
+      </div>
+
+      <p>The wiki is now the handoff document. The architect's knowledge is portable. What you build next is informed by what you found — not invented from scratch.</p>
+
+      <table class="compare">
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>Legacy</th>
+            <th>New AI-native system</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Detection engine</td>
+            <td>Rules engine, hardcoded patterns</td>
+            <td>Graph Neural Network (GNN)</td>
+          </tr>
+          <tr>
+            <td>Alert scoring</td>
+            <td>Additive rule weights, 2020 vintage</td>
+            <td>ML model, continuous retraining</td>
+          </tr>
+          <tr>
+            <td>Explainability</td>
+            <td>None</td>
+            <td>SHAP values per alert for regulators</td>
+          </tr>
+          <tr>
+            <td>Ownership graph</td>
+            <td>Not built</td>
+            <td>Beneficial ownership layer, day one</td>
+          </tr>
+          <tr>
+            <td>SAR filing</td>
+            <td>Manual narrative writing</td>
+            <td>LLM-generated draft, human review</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <p><strong>Migration plan:</strong> Shadow mode → parallel validation → cutover. The new system runs alongside the old, outputs compared, until confidence is high enough to sunset the rules engine.</p>
+
+      <div class="callout">
+        <div class="callout-label">The Karpathy insight</div>
+        The difference between llm-wiki and a regular AI chat: <strong>nothing disappears.</strong> Every question becomes a page. Every source adds to the wiki. The knowledge compounds — it doesn't reset when the session ends. The architect left. The wiki stayed.
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <div class="footer">
+      <p class="footer-text">
+        Built with <a href="#">llm-wiki</a> · Karpathy pattern · IBM/AMLSim · Ollama · Obsidian · Claude Code<br>
+        <a href="https://github.com/IBM/AMLSim" target="_blank">github.com/IBM/AMLSim</a>
+      </p>
+    </div>
+
+  </main>
+</div>
+
+<script>
+  // ── Copy code blocks ──
+  function copyCode(btn) {
+    const terminal = btn.closest('.terminal');
+    const body = terminal.querySelector('.terminal-body');
+    const lines = Array.from(body.childNodes)
+      .filter(n => n.nodeType === Node.TEXT_NODE || n.tagName === 'SPAN')
+      .map(n => n.textContent)
+      .join('')
+      .replace(/^\$\s*/gm, '')
+      .trim();
+    navigator.clipboard.writeText(lines);
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
+  }
+
+  function copyPrompt(btn) {
+    const block = btn.closest('.prompt-block');
+    const text = block.childNodes[0].textContent.trim();
+    navigator.clipboard.writeText(text);
+    btn.textContent = 'Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy Prompt'; btn.classList.remove('copied'); }, 2000);
+  }
+
+  // ── Live terminal animation ──
+  const SEQUENCES = [
+    {
+      question: "python3 skills/ingest.py --source all",
+      answer: [
+        "",
+        "[code] ingesting from data/code/AMLSim/scripts...",
+        "  embedded: convert_logs.py chunk 0",
+        "  embedded: convert_logs.py chunk 1",
+        "  embedded: transaction_graph_generator.py chunk 0",
+        "  embedded: transaction_graph_generator.py chunk 1",
+        "  ... 64 more chunks ...",
+        "[code] done — 68 new chunks embedded",
+        "",
+        "[docs] ingesting from data/docs...",
+        "  embedded: product-overview.md chunk 0",
+        "  embedded: alert-rules.md chunk 0",
+        "[docs] done — 2 new chunks embedded",
+        "",
+        "[meetings] ingesting from data/meetings...",
+        "  embedded: arch-sync-2024-05.md chunk 0",
+        "  embedded: pm-requirements-kickoff-2024-06.md chunk 0",
+        "  embedded: arch-sync-2024-03.md chunk 0",
+        "[meetings] done — 3 new chunks embedded",
+        "",
+        "Total chunks in DB: 73",
+      ]
+    },
+    {
+      question: "what does the AML system do?",
+      answer: [
+        "",
+        "Based on the codebase, docs, and meeting notes:",
+        "",
+        "1. Pattern detection — identifies structural patterns in transaction",
+        "   graphs (fan-out, fan-in, cycle, scatter-gather...)",
+        "",
+        "2. Rule-based scoring — LOW / MEDIUM / HIGH using hardcoded weights.",
+        "   Weights have not been tuned since 2020.",
+        "",
+        "3. Alert generation — when a pattern fires, an alert is routed",
+        "   to an investigator queue.",
+        "",
+        "Limitations: no ML scoring, no explainability, no beneficial",
+        "ownership layer. False positive rate ~68%.",
+        "",
+        "📎 Sources: alert-rules.md, arch-sync-2024-05.md, transaction_graph_generator.py",
+      ]
+    },
+    {
+      question: "what decisions were made but never documented?",
+      answer: [
+        "",
+        "From meeting transcripts, several decisions were never written down:",
+        "",
+        "1. Simulator and detector share the same pattern definitions via",
+        "   schema.json — an organic evolution, never a formal decision.",
+        "",
+        "2. Transactions below $500 skip graph traversal entirely.",
+        "   Added 2021 as a performance fix. Small-value layering undetected.",
+        "",
+        "3. Layering thresholds (3 intermediaries, 5 hops) set in 2019.",
+        "   Never scientifically validated.",
+        "",
+        "4. Round-trip rule: ~40% false positives. Beneficial ownership",
+        "   was never built — treasury movements look like laundering.",
+        "",
+        "📎 Sources: arch-sync-2024-03.md, arch-sync-2024-05.md",
+      ]
+    }
+  ];
+
+  let terminalRunning = false;
+  let terminalTimeout = null;
+
+  function replayTerminal() {
+    if (terminalRunning) return;
+    const el = document.getElementById('dynamic-content');
+    el.innerHTML = '';
+    runTerminalSequence(0);
+  }
+
+  async function runTerminalSequence(seqIndex) {
+    if (seqIndex >= SEQUENCES.length) { terminalRunning = false; return; }
+    terminalRunning = true;
+    const { question, answer } = SEQUENCES[seqIndex];
+    const el = document.getElementById('dynamic-content');
+
+    // Type the prompt prefix
+    await typeText(el, '<span class="prompt">Ask: </span>', 0);
+
+    // Type the question
+    await typeQuestion(el, question, 35);
+
+    // Pause
+    await sleep(400);
+
+    // Stream the answer
+    await streamAnswer(el, answer, 18);
+
+    // Pause between sequences
+    await sleep(800);
+
+    // Next sequence
+    runTerminalSequence(seqIndex + 1);
+  }
+
+  async function typeText(el, html, delay) {
+    el.innerHTML += html;
+    await sleep(delay);
+  }
+
+  async function typeQuestion(el, text, charDelay) {
+    const span = document.createElement('span');
+    span.className = 'cmd';
+    el.appendChild(span);
+    const cursor = document.createElement('span');
+    cursor.innerHTML = '█';
+    cursor.style.color = 'var(--accent)';
+    cursor.style.animation = 'blink 0.7s step-end infinite';
+    el.appendChild(cursor);
+
+    for (let i = 0; i < text.length; i++) {
+      span.textContent += text[i];
+      scrollTerminal();
+      await sleep(charDelay + Math.random() * 20);
+    }
+
+    cursor.remove();
+    el.innerHTML += '<br><br>';
+  }
+
+  async function streamAnswer(el, lines, lineDelay) {
+    for (const line of lines) {
+      const div = document.createElement('div');
+      div.style.color = line.startsWith('📎') ? 'var(--text-dim)' :
+                        line.match(/^\d\./) ? 'var(--accent)' : 'var(--text)';
+      div.style.fontSize = '0.78rem';
+      div.style.lineHeight = '1.6';
+      div.style.fontFamily = 'var(--mono)';
+
+      el.appendChild(div);
+
+      if (line.trim()) {
+        for (let i = 0; i < line.length; i++) {
+          div.textContent += line[i];
+          if (i % 4 === 0) scrollTerminal();
+          await sleep(lineDelay);
+        }
+      }
+      await sleep(line.trim() ? 60 : 30);
+    }
+    el.innerHTML += '<br>';
+  }
+
+  function scrollTerminal() {
+    const body = document.getElementById('terminal-output');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  // Add blink keyframe
+  const style = document.createElement('style');
+  style.textContent = '@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }';
+  document.head.appendChild(style);
+
+  // Auto-start when terminal scrolls into view
+  const termObserver = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting && !terminalRunning) {
+        setTimeout(() => runTerminalSequence(0), 600);
+        termObserver.disconnect();
+      }
+    });
+  }, { threshold: 0.4 });
+
+  const termEl = document.getElementById('live-terminal');
+  if (termEl) termObserver.observe(termEl);
+
+  // ── Active nav on scroll ──
+  const sections = document.querySelectorAll('.lesson, .hero');
+  const navItems = document.querySelectorAll('.nav-item');
+
+  const ids = ['problem','prereqs','setup','schema','ingest','explore','queries','outputs','next'];
+
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = entry.target.id;
+        navItems.forEach(item => {
+          item.classList.toggle('active', item.querySelector('a').getAttribute('href') === '#' + id);
+        });
+      }
+    });
+  }, { rootMargin: '-40% 0px -55% 0px' });
+
+  ids.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) observer.observe(el);
+  });
+</script>
+</body>
+</html>
