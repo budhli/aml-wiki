@@ -1,0 +1,17 @@
+# Obsidian
+.obsidian/workspace.json
+.obsidian/plugins/copilot/
+
+# Junk
+.DS_Store
+Untitled*.canvas
+Untitled*.base
+
+# Copilot conversations (private)
+copilot/copilot-conversations/
+
+# AMLSim is a submodule — don't track its internals
+raw/AMLSim/
+
+# Wiki pages are generated — optionally exclude
+# wiki/
