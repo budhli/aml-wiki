@@ -1,4 +1,5 @@
 {
   "version": 2,
-  "outputDirectory": "docs"
+  "buildCommand": "mkdir -p public && cp docs/index.html public/index.html && cp -r docs/images public/images 2>/dev/null || true",
+  "outputDirectory": "public"
 }
